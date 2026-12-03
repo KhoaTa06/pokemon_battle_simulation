@@ -1,5 +1,7 @@
 mod battle;
+#[allow(dead_code)]
 mod demo;
+mod engine;
 mod ui;
 
 use std::io::{self, IsTerminal};
@@ -11,7 +13,7 @@ fn main() -> io::Result<()> {
         ));
     }
     let mut terminal = ratatui::init();
-    let result = ui::run(&mut terminal, &mut demo::DemoEngine::new());
+    let result = ui::run(&mut terminal, &mut engine::CombatEngine::new());
     ratatui::restore();
     result
 }
