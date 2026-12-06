@@ -1,6 +1,8 @@
 mod battle;
 mod demo;
 mod ui;
+#[allow(dead_code)]
+mod pokemon;
 
 use std::io::{self, IsTerminal};
 
