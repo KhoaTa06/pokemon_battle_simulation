@@ -16,7 +16,7 @@ Damage uses a deterministic simplified Pokémon formula:
 
 `base = (((2 × level / 5 + 2) × power × attack / defense) / 50) + 2`
 
-The base is multiplied by a 1.5 same-type attack bonus (STAB) and the complete modern type chart. One or two defending types are supported, including immunity, 0.25× resistance, and 4× weakness. Integer arithmetic rounds down predictably; zero defense is treated as one, non-immune damaging moves deal at least one HP, and HP is clamped at zero.
+Physical moves use Attack and Defense. Special moves use Special Attack and Special Defense. The base is multiplied by a 1.5 same-type attack bonus (STAB) when the move matches the attacker's type, and by the complete modern type chart. One or two defending types are supported, including immunity, 0.25× resistance, and 4× weakness. Integer arithmetic rounds down predictably. Zero defense is treated as one, non-immune damaging moves deal at least one HP, and HP is clamped at zero.
 
 The faster Pokémon attacks first. Equal speed is deliberately player-first so tests and demonstrations are repeatable. A fainted Pokémon never retaliates, and input is validated before state changes.
 
@@ -28,7 +28,7 @@ cargo test --locked
 
 ### Team integration and current limitations
 
-`starter_roster()` contains temporary Bulbasaur, Charmander, and Squirtle data with two damaging moves each. A teammate can replace that fixture with database records mapped into `Pokemon`. Opponent selection is intentionally isolated in `choose_opponent_move()` so the AI module can replace the current deterministic first-move choice. The engine currently models only deterministic damaging moves; accuracy, status moves, critical hits, random damage variation, switching, and multi-Pokémon teams are outside this contribution.
+The engine loads Kevin's roster from `src/pokemon.rs` and uses its Pokémon, moves, stats, and HP methods. Opponent move selection is isolated in `choose_opponent_move()`, which currently selects the first move. Damage remains deterministic. Accuracy, status effects, critical hits, switching, and multi-Pokémon teams are not modeled.
 
 ## UI contract
 

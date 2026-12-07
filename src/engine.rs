@@ -1,131 +1,26 @@
 //! Deterministic, simplified Pokémon battle mechanics.
 //!
-//! The data in this module is deliberately small and temporary.  Teammates can
-//! replace [`starter_roster`] and [`choose_opponent_move`] without changing the
-//! combat rules or the UI-facing [`BattleEngine`] implementation.
+//! Uses Kevin's roster and Pokémon data model.
 
 use crate::battle::{BattleEngine, BattleUpdate, PokemonView, Winner};
+use crate::pokemon::{roster, Move, MoveCategory, Pokemon, PokemonType};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)]
-pub enum PokemonType {
-    Normal,
-    Fire,
-    Water,
-    Electric,
-    Grass,
-    Ice,
-    Fighting,
-    Poison,
-    Ground,
-    Flying,
-    Psychic,
-    Bug,
-    Rock,
-    Ghost,
-    Dragon,
-    Dark,
-    Steel,
-    Fairy,
-}
-
-impl PokemonType {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Normal => "Normal",
-            Self::Fire => "Fire",
-            Self::Water => "Water",
-            Self::Electric => "Electric",
-            Self::Grass => "Grass",
-            Self::Ice => "Ice",
-            Self::Fighting => "Fighting",
-            Self::Poison => "Poison",
-            Self::Ground => "Ground",
-            Self::Flying => "Flying",
-            Self::Psychic => "Psychic",
-            Self::Bug => "Bug",
-            Self::Rock => "Rock",
-            Self::Ghost => "Ghost",
-            Self::Dragon => "Dragon",
-            Self::Dark => "Dark",
-            Self::Steel => "Steel",
-            Self::Fairy => "Fairy",
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Move {
-    pub name: String,
-    pub move_type: PokemonType,
-    pub power: u16,
-}
-
-impl Move {
-    fn new(name: &str, move_type: PokemonType, power: u16) -> Self {
-        Self {
-            name: name.into(),
-            move_type,
-            power,
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Pokemon {
-    pub name: String,
-    pub level: u16,
-    pub types: Vec<PokemonType>,
-    pub max_hp: u16,
-    pub hp: u16,
-    pub attack: u16,
-    pub defense: u16,
-    pub speed: u16,
-    pub moves: Vec<Move>,
-}
-
-impl Pokemon {
-    #[allow(clippy::too_many_arguments)]
-    fn new(
-        name: &str,
-        level: u16,
-        types: Vec<PokemonType>,
-        max_hp: u16,
-        attack: u16,
-        defense: u16,
-        speed: u16,
-        moves: Vec<Move>,
-    ) -> Self {
-        Self {
-            name: name.into(),
-            level,
-            types,
-            max_hp,
-            hp: max_hp,
-            attack,
-            defense,
-            speed,
-            moves,
-        }
-    }
-
-    fn view(&self) -> PokemonView {
-        PokemonView {
-            name: self.name.clone(),
-            kind: self
-                .types
-                .iter()
-                .map(|kind| kind.name())
-                .collect::<Vec<_>>()
-                .join("/"),
-            hp: self.hp.min(self.max_hp),
-            max_hp: self.max_hp,
-            moves: self
-                .moves
-                .iter()
-                .map(|action| action.name.clone())
-                .collect(),
-        }
+fn pokemon_view(pokemon: &Pokemon) -> PokemonView {
+    PokemonView {
+        name: pokemon.name.clone(),
+        kind: pokemon
+            .types
+            .iter()
+            .map(PokemonType::name)
+            .collect::<Vec<_>>()
+            .join("/"),
+        hp: pokemon.hp(),
+        max_hp: pokemon.max_hp,
+        moves: pokemon
+            .moves()
+            .iter()
+            .map(|action| action.name.clone())
+            .collect(),
     }
 }
 
@@ -203,8 +98,13 @@ pub fn calculate_damage(attacker: &Pokemon, defender: &Pokemon, action: &Move) -
 
     let level = u128::from(attacker.level);
     let power = u128::from(action.power);
-    let attack = u128::from(attacker.attack);
-    let defense = u128::from(defender.defense.max(1));
+    let (attack, defense) = match action.category {
+        MoveCategory::Physical => (attacker.attack, defender.defense),
+        MoveCategory::Special => (attacker.special_attack, defender.special_defense),
+        MoveCategory::Status => return 0,
+    };
+    let attack = u128::from(attack);
+    let defense = u128::from(defense.max(1));
     let base = (((2 * level / 5 + 2) * power * attack / defense) / 50) + 2;
 
     let stab_numerator = if attacker.types.contains(&action.move_type) {
@@ -229,9 +129,9 @@ pub fn calculate_damage(attacker: &Pokemon, defender: &Pokemon, action: &Move) -
 
 /// Returns a winner if either active Pokémon has fainted.
 pub fn check_winner(player: &Pokemon, opponent: &Pokemon) -> Option<Winner> {
-    if opponent.hp == 0 {
+    if opponent.is_fainted() {
         Some(Winner::Player)
-    } else if player.hp == 0 {
+    } else if player.is_fainted() {
         Some(Winner::Opponent)
     } else {
         None
@@ -252,14 +152,18 @@ fn effectiveness_message(multiplier: f64) -> Option<&'static str> {
 
 fn attack(attacker: &Pokemon, defender: &mut Pokemon, action: &Move, events: &mut Vec<String>) {
     events.push(format!("{} used {}!", attacker.name, action.name));
+    if action.category == MoveCategory::Status {
+        events.push("Status effects are not implemented.".into());
+        return;
+    }
     let multiplier = combined_effectiveness(action.move_type, &defender.types);
     if let Some(message) = effectiveness_message(multiplier) {
         events.push(message.into());
     }
-    let damage = calculate_damage(attacker, defender, action).min(defender.hp);
-    defender.hp = defender.hp.saturating_sub(damage).min(defender.max_hp);
+    let damage = calculate_damage(attacker, defender, action).min(defender.hp());
+    defender.take_damage(damage);
     events.push(format!("{} took {damage} damage!", defender.name));
-    if defender.hp == 0 {
+    if defender.is_fainted() {
         events.push(format!("{} fainted!", defender.name));
     }
 }
@@ -272,16 +176,16 @@ pub fn execute_turn(
     opponent_move: usize,
 ) -> Result<(Vec<String>, Option<Winner>), String> {
     let player_action = player
-        .moves
+        .moves()
         .get(player_move)
         .cloned()
         .ok_or_else(|| "Choose a listed move.".to_string())?;
     let opponent_action = opponent
-        .moves
+        .moves()
         .get(opponent_move)
         .cloned()
         .ok_or_else(|| "The opponent selected an unavailable move.".to_string())?;
-    if player.hp == 0 || opponent.hp == 0 {
+    if player.is_fainted() || opponent.is_fainted() {
         return Err("A fainted Pokémon cannot battle.".into());
     }
 
@@ -317,52 +221,6 @@ fn choose_opponent_move(_opponent: &Pokemon) -> usize {
     0
 }
 
-/// Temporary starter data used until the team supplies database modules.
-pub fn starter_roster() -> Vec<Pokemon> {
-    use PokemonType::*;
-    vec![
-        Pokemon::new(
-            "Bulbasaur",
-            10,
-            vec![Grass, Poison],
-            45,
-            49,
-            49,
-            45,
-            vec![
-                Move::new("Vine Whip", Grass, 45),
-                Move::new("Tackle", Normal, 40),
-            ],
-        ),
-        Pokemon::new(
-            "Charmander",
-            10,
-            vec![Fire],
-            39,
-            52,
-            43,
-            65,
-            vec![
-                Move::new("Ember", Fire, 40),
-                Move::new("Scratch", Normal, 40),
-            ],
-        ),
-        Pokemon::new(
-            "Squirtle",
-            10,
-            vec![Water],
-            44,
-            48,
-            65,
-            43,
-            vec![
-                Move::new("Water Gun", Water, 40),
-                Move::new("Tackle", Normal, 40),
-            ],
-        ),
-    ]
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum BattleState {
     NotStarted,
@@ -380,8 +238,8 @@ pub struct CombatEngine {
 
 impl CombatEngine {
     pub fn new() -> Self {
-        let templates = starter_roster();
-        let roster_views = templates.iter().map(Pokemon::view).collect();
+        let templates = roster();
+        let roster_views = templates.iter().map(pokemon_view).collect();
         Self {
             templates,
             roster_views,
@@ -393,8 +251,8 @@ impl CombatEngine {
 
     fn update(&self, events: Vec<String>, winner: Option<Winner>) -> BattleUpdate {
         BattleUpdate {
-            player: self.player.as_ref().expect("battle has player").view(),
-            opponent: self.opponent.as_ref().expect("battle has opponent").view(),
+            player: pokemon_view(self.player.as_ref().expect("battle has player")),
+            opponent: pokemon_view(self.opponent.as_ref().expect("battle has opponent")),
             events,
             winner,
         }
@@ -438,7 +296,7 @@ impl BattleEngine for CombatEngine {
         if self
             .player
             .as_ref()
-            .and_then(|p| p.moves.get(move_index))
+            .and_then(|p| p.moves().get(move_index))
             .is_none()
         {
             return Err("Choose a listed move.".into());
@@ -461,6 +319,7 @@ impl BattleEngine for CombatEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pokemon::Stats;
 
     fn pokemon(
         name: &str,
@@ -471,11 +330,67 @@ mod tests {
         speed: u16,
         action: Move,
     ) -> Pokemon {
-        Pokemon::new(name, 10, kinds, hp, attack, defense, speed, vec![action])
+        Pokemon::new(
+            name,
+            10,
+            kinds,
+            Stats {
+                hp,
+                attack,
+                defense,
+                special_attack: attack,
+                special_defense: defense,
+                speed,
+            },
+            vec![action],
+        )
+    }
+
+    fn test_move(name: &str, move_type: PokemonType, power: u16) -> Move {
+        Move {
+            name: name.into(),
+            move_type,
+            category: MoveCategory::Physical,
+            power,
+            accuracy: 100,
+        }
+    }
+
+    #[test]
+    fn move_category_selects_both_combat_stats() {
+        use PokemonType::{Fire, Water};
+        let mut attacker = pokemon("A", vec![Fire], 50, 50, 50, 50, normal_move(40));
+        attacker.special_attack = 100;
+        let mut defender = pokemon("D", vec![Water], 50, 50, 50, 50, normal_move(40));
+        defender.special_defense = 25;
+        let mut action = normal_move(40);
+        assert_eq!(calculate_damage(&attacker, &defender, &action), 6);
+        action.category = MoveCategory::Special;
+        assert_eq!(calculate_damage(&attacker, &defender, &action), 21);
+        action.category = MoveCategory::Status;
+        assert_eq!(calculate_damage(&attacker, &defender, &action), 0);
+    }
+
+    #[test]
+    fn menu_uses_kevin_roster_order_and_moves() {
+        let engine = CombatEngine::new();
+        let data = roster();
+        assert_eq!(engine.roster().len(), data.len());
+        for (view, pokemon) in engine.roster().iter().zip(data) {
+            assert_eq!(view.name, pokemon.name);
+            assert_eq!(
+                view.moves,
+                pokemon
+                    .moves()
+                    .iter()
+                    .map(|action| action.name.clone())
+                    .collect::<Vec<_>>()
+            );
+        }
     }
 
     fn normal_move(power: u16) -> Move {
-        Move::new("Hit", PokemonType::Normal, power)
+        test_move("Hit", PokemonType::Normal, power)
     }
 
     #[test]
@@ -509,7 +424,7 @@ mod tests {
             50,
             50,
             50,
-            Move::new("Water", PokemonType::Water, 40),
+            test_move("Water", PokemonType::Water, 40),
         );
         let d = pokemon(
             "D",
@@ -531,7 +446,7 @@ mod tests {
             50,
             50,
             50,
-            Move::new("Fire", PokemonType::Fire, 40),
+            test_move("Fire", PokemonType::Fire, 40),
         );
         let d = pokemon(
             "D",
@@ -661,7 +576,7 @@ mod tests {
             0,
             50,
             50,
-            Move::new("Spark", PokemonType::Electric, 1),
+            test_move("Spark", PokemonType::Electric, 1),
         );
         let d = pokemon(
             "D",
@@ -695,7 +610,7 @@ mod tests {
             normal_move(40),
         );
         execute_turn(&mut a, &mut d, 0, 0).unwrap();
-        assert_eq!(d.hp, 0);
+        assert_eq!(d.hp(), 0);
     }
 
     #[test]
@@ -859,9 +774,13 @@ mod tests {
     #[test]
     fn turn_after_completion_is_rejected() {
         let mut e = CombatEngine::new();
-        e.start(0).unwrap();
-        e.opponent.as_mut().unwrap().hp = 1;
-        e.play_turn(0).unwrap();
+        e.start(2).unwrap();
+        let opponent = e.opponent.as_mut().unwrap();
+        opponent.take_damage(opponent.hp() - 1);
+        assert!(matches!(
+            e.play_turn(0).unwrap().winner,
+            Some(Winner::Player)
+        ));
         assert!(e.play_turn(0).is_err());
     }
     #[test]
@@ -869,8 +788,8 @@ mod tests {
         let mut e = CombatEngine::new();
         let before = e.start(0).unwrap();
         assert!(e.play_turn(99).is_err());
-        assert_eq!(e.player.as_ref().unwrap().hp, before.player.hp);
-        assert_eq!(e.opponent.as_ref().unwrap().hp, before.opponent.hp);
+        assert_eq!(e.player.as_ref().unwrap().hp(), before.player.hp);
+        assert_eq!(e.opponent.as_ref().unwrap().hp(), before.opponent.hp);
     }
     #[test]
     fn new_match_resets_hp() {
@@ -886,8 +805,8 @@ mod tests {
         let mut e = CombatEngine::new();
         e.start(1).unwrap();
         let u = e.play_turn(0).unwrap();
-        assert_eq!(u.player.hp, e.player.as_ref().unwrap().hp);
-        assert_eq!(u.opponent.hp, e.opponent.as_ref().unwrap().hp);
+        assert_eq!(u.player.hp, e.player.as_ref().unwrap().hp());
+        assert_eq!(u.opponent.hp, e.opponent.as_ref().unwrap().hp());
         assert!(!u.events.is_empty());
     }
     #[test]
