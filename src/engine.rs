@@ -4,6 +4,7 @@
 
 use crate::battle::{BattleEngine, BattleUpdate, PokemonView, Winner};
 use crate::pokemon::{roster, Move, MoveCategory, Pokemon, PokemonType};
+use rand::RngExt;
 
 fn pokemon_view(pokemon: &Pokemon) -> PokemonView {
     PokemonView {
@@ -216,9 +217,23 @@ pub fn execute_turn(
     Ok((events, winner))
 }
 
-/// Temporary deterministic AI seam. A teammate can replace only this function.
-fn choose_opponent_move(_opponent: &Pokemon) -> usize {
-    0
+/// Determines opponent AI's moves
+fn choose_opponent_move(opponent: &Pokemon, player: &Pokemon) -> usize {
+    let mut rng = rand::rng();
+    let mut priority = [0.0; 4]; //priority weight for each move
+
+    //iterate through each move and calculate priority to use each move
+    for (i, moves) in opponent.moves.iter().enumerate() {
+        priority[i] += moves.power as f64;
+        priority[i] *= combined_effectiveness(moves.move_type, &player.types);
+        priority[i] *= moves.accuracy as f64;
+        priority[i] *= rng.random_range(0.85..=1.15) //randomize so opponent does not always use the same move every turn
+    }
+
+    //output move with highest priority
+    let max_score = priority.iter().copied().reduce(f64::max).unwrap_or(0.0);
+    let best_indices: Vec<usize> = priority.iter().enumerate().filter_map(|(i, &score)| (score == max_score).then_some(i)).collect();
+    *best_indices.first().unwrap_or(&0)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -302,7 +317,7 @@ impl BattleEngine for CombatEngine {
             return Err("Choose a listed move.".into());
         }
         let opponent_move =
-            choose_opponent_move(self.opponent.as_ref().expect("active battle has opponent"));
+            choose_opponent_move(self.opponent.as_ref().expect("active battle has opponent"), self.player.as_ref().expect("active battle has player"));
         let (events, winner) = execute_turn(
             self.player.as_mut().expect("active battle has player"),
             self.opponent.as_mut().expect("active battle has opponent"),
