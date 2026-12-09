@@ -1,0 +1,15 @@
+Pokémon Battle Simulator
+
+Shared Project Overview:
+Our group made a Pokémon Battle Simulator using Rust. The game runs in the terminal
+and lets the player pick a Pokémon and battle against the computer. The player can choose
+moves, see how much health each Pokémon has, read what happens during each turn, and
+find out who wins. We split the work into four parts: the battle engine, the Pokémon data,
+the user interface, and the opponent AI. One of the hardest parts was making sure everyone's code worked together. We used the same Pokémon data across the project so we would not have different versions of the same information. We also used a Rust trait called BattleEngine to connect the game rules to the user interface. This meant we could work on our own parts without having to change everyone else's code. The battle engine, Pokémon data, and user interface were merged into the main branch, while the opponent AI was worked on separately.
+We used many things we learned in class. Structs helped us store Pokémon stats and
+moves, and enums helped us represent different Pokémon types. We used match
+expressions to handle different kinds of moves. Ownership and borrowing helped us decide
+when parts of the program could read or change data. We also wrote tests to check that
+The battle rules worked as expected. This project helped us see how the Rust concepts we
+learned in class can be used to build a real program with other people.
+
