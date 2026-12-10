@@ -1,6 +1,6 @@
 # Pokémon Battle Simulator
 
-Khoa’s Rust terminal interface includes Pokémon selection, move selection, HP bars, a battle log, and a result screen. Zachary’s battle engine now supplies the combat state and rules behind that interface.
+Khoa’s Rust terminal interface includes Pokémon selection, move selection, HP bars, a battle log, and a result screen. Zachary’s battle engine now supplies the combat state and rules behind that interface. Jim's opponent AI helps determine which move the opponent will use during their turn.
 
 ## Run the game
 
@@ -28,7 +28,7 @@ cargo test --locked
 
 ### Team integration and current limitations
 
-The engine loads Kevin's roster from `src/pokemon.rs` and uses its Pokémon, moves, stats, and HP methods. Opponent move selection is isolated in `choose_opponent_move()`, which currently selects the first move. Damage remains deterministic. Accuracy, status effects, critical hits, switching, and multi-Pokémon teams are not modeled.
+The engine loads Kevin's roster from `src/pokemon.rs` and uses its Pokémon, moves, stats, and HP methods. Opponent move selection is isolated in `choose_opponent_move()` implemented by Jim, which determines which move the opponent will use based on the move's power and accuracy and the opponent's type resistance. Damage remains deterministic. Accuracy, status effects, critical hits, switching, and multi-Pokémon teams are not modeled.
 
 ## UI contract
 
